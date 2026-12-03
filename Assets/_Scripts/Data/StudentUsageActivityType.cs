@@ -1,4 +1,4 @@
-﻿public enum StudentUsageActivityType
+public enum StudentUsageActivityType
 {
     None,
     Tutorial,
@@ -7,5 +7,7 @@
     Velocity,
     TotalFlyingTime,
     TimeToMaxHeight,
-    MaxHeight
-}
+    MaxHeight,
+    VelocityY,
+    TotalVelocity
+    }

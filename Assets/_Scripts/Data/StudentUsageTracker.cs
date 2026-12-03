@@ -13,6 +13,8 @@ public class StudentUsageTracker : MonoBehaviour
     private const string SolveTotalFlyingTimeSceneName = "SolveTotalFlyingTime";
     private const string SolveTimeToMaxHeigthSceneName = "SolveTimeToMaxHeigth";
     private const string SolveMaxHeightSceneName = "SolveMaxHeight";
+    private const string SolveVelocityYSceneName = "SolveVelocityY";
+    private const string SolveTotalVelocitySceneName = "SolveTotalVelocity";
 
     [SerializeField] private StudentDataDefinition totalPlayTimeSeconds;
     [SerializeField] private StudentDataDefinition tutorialPlayTimeSeconds;
@@ -22,6 +24,9 @@ public class StudentUsageTracker : MonoBehaviour
     [SerializeField] private StudentDataDefinition totalFlyingTimePlayTimeSeconds;
     [SerializeField] private StudentDataDefinition timeToMaxHeightPlayTimeSeconds;
     [SerializeField] private StudentDataDefinition maxHeightPlayTimeSeconds;
+    [SerializeField] private StudentDataDefinition velocityYPlayTimeSeconds;
+    [SerializeField] private StudentDataDefinition totalVelocityPlayTimeSeconds;
+
 
     public static StudentUsageTracker Instance { get; private set; }
 
@@ -146,6 +151,10 @@ public class StudentUsageTracker : MonoBehaviour
                 return StudentUsageActivityType.TimeToMaxHeight;
             case SolveMaxHeightSceneName:
                 return StudentUsageActivityType.MaxHeight;
+            case SolveVelocityYSceneName:
+                return StudentUsageActivityType.VelocityY;
+            case SolveTotalVelocitySceneName:
+                return StudentUsageActivityType.TotalVelocity;
             default:
                 return StudentUsageActivityType.None;
         }
@@ -226,23 +235,17 @@ public class StudentUsageTracker : MonoBehaviour
     {
         switch (currentActivity)
         {
-            case StudentUsageActivityType.Tutorial:
-                return tutorialPlayTimeSeconds;
-            case StudentUsageActivityType.Range:
-                return rangePlayTimeSeconds;
-            case StudentUsageActivityType.Angle:
-                return anglePlayTimeSeconds;
-            case StudentUsageActivityType.Velocity:
-                return velocityPlayTimeSeconds;
-            case StudentUsageActivityType.TotalFlyingTime:
-                return totalFlyingTimePlayTimeSeconds;
-            case StudentUsageActivityType.TimeToMaxHeight:
-                return timeToMaxHeightPlayTimeSeconds;
-            case StudentUsageActivityType.MaxHeight:
-                return maxHeightPlayTimeSeconds;
+            case StudentUsageActivityType.Tutorial: return tutorialPlayTimeSeconds;
+            case StudentUsageActivityType.Range: return rangePlayTimeSeconds;
+            case StudentUsageActivityType.Angle: return anglePlayTimeSeconds;
+            case StudentUsageActivityType.Velocity: return velocityPlayTimeSeconds;
+            case StudentUsageActivityType.TotalFlyingTime: return totalFlyingTimePlayTimeSeconds;
+            case StudentUsageActivityType.TimeToMaxHeight: return timeToMaxHeightPlayTimeSeconds;
+            case StudentUsageActivityType.MaxHeight: return maxHeightPlayTimeSeconds;
+            case StudentUsageActivityType.VelocityY: return velocityYPlayTimeSeconds;
+            case StudentUsageActivityType.TotalVelocity: return totalVelocityPlayTimeSeconds;
             case StudentUsageActivityType.None:
-            default:
-                return null;
+                        default: return null;
         }
     }
 

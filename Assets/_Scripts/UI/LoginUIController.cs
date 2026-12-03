@@ -65,6 +65,10 @@ public class LoginUIController : MonoBehaviour
         TrySubscribeToServices();
         InitializeScreenGroupsIfNeeded();
         RefreshUserText();
+#if UNITY_EDITOR
+        ApplyFinalScreenState(showSceneSelection: true);
+        return;
+#endif
         RefreshSessionStatusWithoutAnimation();
     }
 
@@ -73,6 +77,10 @@ public class LoginUIController : MonoBehaviour
         TrySubscribeToServices();
         InitializeScreenGroupsIfNeeded();
         RefreshUserText();
+#if UNITY_EDITOR
+        ApplyFinalScreenState(showSceneSelection: true);
+        return;
+#endif
         RefreshSessionStatusWithoutAnimation();
     }
 
@@ -325,6 +333,10 @@ public class LoginUIController : MonoBehaviour
 
     private void RefreshSessionStatusWithoutAnimation()
     {
+#if UNITY_EDITOR
+        ApplyFinalScreenState(showSceneSelection: true);
+        return;
+#endif
         if (signInInProgress)
         {
             return;
@@ -351,6 +363,10 @@ public class LoginUIController : MonoBehaviour
 
     private void RefreshAccountAccessStatus()
     {
+#if UNITY_EDITOR
+        ApplyFinalScreenState(showSceneSelection: true);
+        return;
+#endif
         if (!HasAuthenticatedUser())
         {
             return;
@@ -472,6 +488,10 @@ public class LoginUIController : MonoBehaviour
 
     private void HandleSignedOutVisualState()
     {
+#if UNITY_EDITOR
+        ApplyFinalScreenState(showSceneSelection: true);
+        return;
+#endif
         Debug.Log("[LoginUI] Transition canceled by logout.");
         signInInProgress = false;
         manualLoginScreenRequested = false;

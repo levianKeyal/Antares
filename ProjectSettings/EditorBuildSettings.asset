@@ -47,6 +47,12 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/_Scenes/TiroParabolico/SolveTotalFlyingTime.unity
     guid: f4af61310dc37e240859e036497e54bb
+  - enabled: 1
+    path: Assets/_Scenes/TiroParabolico/SolveVelocityY.unity
+    guid: ceec472bc65848245b7e55d48ac573dc
+  - enabled: 1
+    path: Assets/_Scenes/TiroParabolico/SolveTotalVelocity.unity
+    guid: 7737df4861e81fc4a9b55a3d37785317
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

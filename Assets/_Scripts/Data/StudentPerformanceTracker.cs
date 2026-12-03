@@ -22,6 +22,13 @@ public sealed class StudentPerformanceTracker : MonoBehaviour
     [SerializeField] private StudentDataDefinition timeToMaxHeightAttempts;
     [SerializeField] private StudentDataDefinition timeToMaxHeightCorrectAnswers;
 
+    [Header("Velocity Y")]
+    [SerializeField] private StudentDataDefinition velocityYAttempts;
+    [SerializeField] private StudentDataDefinition velocityYCorrectAnswers;
+
+    [Header("Total Velocity")]
+    [SerializeField] private StudentDataDefinition totalVelocityAttempts;
+    [SerializeField] private StudentDataDefinition totalVelocityCorrectAnswers;
     [Header("Max Height")]
     [SerializeField] private StudentDataDefinition maxHeightAttempts;
     [SerializeField] private StudentDataDefinition maxHeightCorrectAnswers;
@@ -110,7 +117,16 @@ public sealed class StudentPerformanceTracker : MonoBehaviour
                 correctDefinition = maxHeightCorrectAnswers;
                 return;
 
-            default:
+            case StudentPerformanceCalculationType.VelocityY:
+                attemptDefinition = velocityYAttempts;
+                correctDefinition = velocityYCorrectAnswers;
+                return;
+
+            case StudentPerformanceCalculationType.TotalVelocity:
+                attemptDefinition = totalVelocityAttempts;
+                correctDefinition = totalVelocityCorrectAnswers;
+                return;
+default:
                 attemptDefinition = null;
                 correctDefinition = null;
                 return;

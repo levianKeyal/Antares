@@ -18,7 +18,7 @@ MonoBehaviour:
   updateMode: 1
   savePolicy: 1
   loadPolicy: 1
-  defaultString:
+  defaultString: 
   defaultBool: 0
   defaultInt: 0
   defaultLong: 0

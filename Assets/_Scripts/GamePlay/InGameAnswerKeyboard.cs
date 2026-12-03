@@ -51,6 +51,7 @@ public class InGameAnswerKeyboard : MonoBehaviour
         if (answerInputField != null)
         {
             answerInputField.shouldHideMobileInput = true;
+            answerInputField.shouldHideSoftKeyboard = true;
         }
 
         TouchScreenKeyboard.hideInput = true;
@@ -143,6 +144,11 @@ public class InGameAnswerKeyboard : MonoBehaviour
         }
 
         fireCanonManager.SyncUserAnswerFromInputField();
+        if (fireCanonManager.IsVelocityFlightQuestionMode)
+        {
+            fireCanonManager.TryValidateVelocityQuestionAnswer();
+            return;
+        }
         fireCanonManager.FireButtonAfterDelay(1f);
     }
 

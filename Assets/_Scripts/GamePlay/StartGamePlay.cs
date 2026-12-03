@@ -900,6 +900,11 @@ public class StartGamePlay : MonoBehaviour
         objectiveTapTransitionLockRoutine = null;
     }
 
+    public bool IsBattleTransitionInProgress()
+    {
+        return battleTransitionActive || IsCameraBlending();
+    }
+
     bool IsCameraBlending()
     {
         Camera sourceCamera =

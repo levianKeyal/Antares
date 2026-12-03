@@ -13,7 +13,9 @@ public enum CannonPhysicsMode
     SolveAngle,
     SolveTotalFlyingTime,
     SolveTimeToMaxHeigth,
-    SolveMaxHeight
+    SolveMaxHeight,
+    SolveVelocityY,
+    SolveTotalVelocity
 }
 public class FireCanonManager : MonoBehaviour
 {
@@ -39,6 +41,10 @@ public class FireCanonManager : MonoBehaviour
     public InGameAnswerKeyboard answerKeyboard;
     public TMP_InputField answerInputField;
     public TMP_Text answerPromptText;
+    [Header("Velocity Flight Indicators")]
+    public TMP_Text velocityFlightTimeText;
+    public TMP_Text velocityFlightVxText;
+    public TMP_Text velocityFlightVyText;
 
     [Header("Formula")]
     public GameObject formulaHolder;
@@ -123,6 +129,12 @@ public class FireCanonManager : MonoBehaviour
     bool isFireButtonDelayRunning;
     bool isFlightTimerRunning;
     CannonBall activeCannonBall;
+    CannonBall.VelocityFlightSnapshot velocityFlightSnapshot;
+    CannonBall velocityFlightSnapshotBall;
+    bool hasVelocityFlightSnapshot;
+    bool velocityAnswerValidated;
+    bool velocityAnswerCorrect;
+    bool velocityQuestionReadyLogged;
     CannonPhysicsMode cachedPhysicsMode = (CannonPhysicsMode)(-1);
     bool cachedAnswerInputVisible;
     bool cachedTutorialUIVisible;
@@ -140,6 +152,14 @@ public class FireCanonManager : MonoBehaviour
     Coroutine answerHolderFadeRoutine;
     Coroutine formulaHolderFadeRoutine;
     Coroutine validationModeColorRoutine;
+    Coroutine velocityQuestionRoutine;
+    Coroutine automaticVelocityShotRoutine;
+    bool automaticVelocityShotPending;
+    bool automaticVelocityShotFired;
+    float automaticVelocityShotTimeout;
+    GameObject automaticVelocityShotObjective;
+    bool automaticVelocityImpactDelayPending;
+    Coroutine automaticVelocityImpactDelayRoutine;
     [Header("Challenge Target")]
     [HideInInspector]
     public Vector3 challengeTargetCenter;
@@ -253,6 +273,24 @@ public class FireCanonManager : MonoBehaviour
                 RefreshPergaminosState();
             }
         }
+        if (IsVelocityFlightChallenge() && encounterActive)
+        {
+            ScheduleAutomaticVelocityShot();
+        }
+        if (automaticVelocityShotFired &&
+            !automaticVelocityImpactDelayPending &&
+            (settings == null || !settings.cinematicPause) &&
+            timer > automaticVelocityShotTimeout)
+        {
+            FinalizeAutomaticVelocityShot();
+        }
+        else if (automaticVelocityShotFired &&
+                 !automaticVelocityImpactDelayPending &&
+                 (settings == null || !settings.cinematicPause) &&
+                 !HasActiveCannonBall() && timer > 0.1f)
+        {
+            FinalizeAutomaticVelocityShot();
+        }
         if (settings != null && settings.cinematicPause)
         {
             return;
@@ -306,6 +344,7 @@ public class FireCanonManager : MonoBehaviour
         {
             return;
         }
+        ClearVelocityFlightSnapshot();
         HideAnswerKeyboard();
         if (physicsMode == CannonPhysicsMode.SolveRange)
         {
@@ -347,6 +386,12 @@ public class FireCanonManager : MonoBehaviour
     }
     public bool CanOpenAnswerKeyboard()
     {
+        if (IsVelocityFlightChallenge())
+        {
+            return GameSettings.Instance != null &&
+                   GameSettings.Instance.cinematicPause &&
+                   HasVelocityFlightSnapshot;
+        }
         return physicsMode != CannonPhysicsMode.Tutorial &&
                !HasActiveCannonBall();
     }
@@ -386,9 +431,7 @@ public class FireCanonManager : MonoBehaviour
         // ====================================
         if (angleText != null)
         {
-            angleText.text =
-                currentAngle
-                .ToString("F1") + "°";
+            angleText.text = currentAngle.ToString("F1") + (char)176;
         }
         // ====================================
         // KEEP TEXT READABLE
@@ -676,6 +719,28 @@ public class FireCanonManager : MonoBehaviour
             formulaSustition.UpdateFormulaValues();
         }
     }
+    IEnumerator ShowVelocityQuestionAfterZoom()
+    {
+        while (StartGamePlay.Instance != null && StartGamePlay.Instance.IsBattleTransitionInProgress()) yield return null;
+        velocityQuestionRoutine = null;
+        if (IsVelocityFlightChallenge() && HasVelocityFlightSnapshot) SetVelocityFlightIndicatorsVisible(true);
+    }
+
+    void SetVelocityFlightIndicatorsVisible(bool visible)
+    {
+        if (!TryGetVelocityFlightSnapshot(out CannonBall.VelocityFlightSnapshot snapshot)) visible = false;
+        if (velocityFlightTimeText != null) { velocityFlightTimeText.gameObject.SetActive(visible && physicsMode == CannonPhysicsMode.SolveVelocityY); if (visible) velocityFlightTimeText.text = $"t = {snapshot.ElapsedTime.ToString("F2")}"; }
+        if (velocityFlightVxText != null) { velocityFlightVxText.gameObject.SetActive(visible && physicsMode == CannonPhysicsMode.SolveTotalVelocity); if (visible) velocityFlightVxText.text = $"Vx = {snapshot.HorizontalVelocity.ToString("F2")}"; }
+        if (velocityFlightVyText != null) { velocityFlightVyText.gameObject.SetActive(visible && physicsMode == CannonPhysicsMode.SolveTotalVelocity); if (visible) velocityFlightVyText.text = $"Vy = {snapshot.VerticalVelocity.ToString("F2")}"; }
+        if (answerHolderCanvasGroup != null) FadeCanvasGroup(answerHolderCanvasGroup, visible ? 1f : 0f, ref answerHolderFadeRoutine);
+        if (answerInputField != null) answerInputField.interactable = visible;
+        if (visible)
+        {
+            ShowAnswerKeyboard();
+            LogVelocityQuestionReady();
+        }
+        else HideAnswerKeyboard();
+    }
     public void EnterCannonBallView()
     {
         FadeCanvasGroup(cannonHolderCanvasGroup, 0f, ref cannonHolderFadeRoutine);
@@ -683,9 +748,20 @@ public class FireCanonManager : MonoBehaviour
         FadeCanvasGroup(formulaHolderCanvasGroup, 0f, ref formulaHolderFadeRoutine);
         SetGameObjectActive(fireButtonHolder, false);
         HideAnswerKeyboard();
+        if (IsVelocityFlightChallenge() && HasVelocityFlightSnapshot)
+        {
+            if (velocityQuestionRoutine != null) StopCoroutine(velocityQuestionRoutine);
+            velocityQuestionRoutine = StartCoroutine(ShowVelocityQuestionAfterZoom());
+        }
     }
     public void ExitCannonBallView()
     {
+        if (velocityQuestionRoutine != null)
+        {
+            StopCoroutine(velocityQuestionRoutine);
+            velocityQuestionRoutine = null;
+        }
+        SetVelocityFlightIndicatorsVisible(false);
         RefreshModeState(true);
     }
     public void RefreshPergaminosState()
@@ -741,23 +817,17 @@ public class FireCanonManager : MonoBehaviour
         }
         if (challengeInitialVelocityText != null)
         {
-            challengeInitialVelocityText.text = isSolveRange ||
-                isSolveAngle ||
-                isSolveTotalFlyingTime ||
-                isSolveTimeToMaxHeigth ||
-                isSolveMaxHeight
+            challengeInitialVelocityText.text = IsVelocityFlightChallenge()
                 ? challengeInitialVelocity.ToString("F2") + " m/s"
-                : isSolveInitialVelocity
-                    ? "??"
-                    : challengeInitialVelocity.ToString("F2") + " m/s";
+                : isSolveRange || isSolveAngle || isSolveTotalFlyingTime || isSolveTimeToMaxHeigth || isSolveMaxHeight
+                    ? challengeInitialVelocity.ToString("F2") + " m/s"
+                    : isSolveInitialVelocity ? "??" : challengeInitialVelocity.ToString("F2") + " m/s";
         }
         if (challengeAngleText != null)
         {
             challengeAngleText.text = isSolveInitialVelocity || isSolveRange
-                ? challengeAngle.ToString("F1") + "°"
-                : isSolveAngle
-                    ? "??"
-                    : challengeAngle.ToString("F1") + "°";
+                ? challengeAngle.ToString("F1") + (char)176
+                : isSolveAngle ? "??" : challengeAngle.ToString("F1") + (char)176;
         }
         if (challengeTotalFlyingTimeText != null)
         {
@@ -953,7 +1023,8 @@ public class FireCanonManager : MonoBehaviour
     void UpdateAnswerInputVisibility(bool force = false)
     {
         bool showAnswerInput =
-            physicsMode != CannonPhysicsMode.Tutorial;
+            physicsMode != CannonPhysicsMode.Tutorial &&
+            !IsVelocityFlightChallenge();
         if (!force && cachedAnswerInputVisible == showAnswerInput)
         {
             return;
@@ -976,6 +1047,7 @@ public class FireCanonManager : MonoBehaviour
                 Application.isMobilePlatform &&
                 !Application.isEditor;
             answerInputField.shouldHideMobileInput = true;
+            answerInputField.shouldHideSoftKeyboard = true;
         }
     }
     void UpdateTutorialUIVisibility(bool force = false)
@@ -1158,6 +1230,8 @@ public class FireCanonManager : MonoBehaviour
             case CannonPhysicsMode.SolveTotalFlyingTime:
             case CannonPhysicsMode.SolveTimeToMaxHeigth:
             case CannonPhysicsMode.SolveMaxHeight:
+            case CannonPhysicsMode.SolveVelocityY:
+            case CannonPhysicsMode.SolveTotalVelocity:
                 resolvedLaunchVelocity = GetSolveAngleChallengeVelocity();
                 resolvedLaunchAngle = challengeAngle;
                 resolvedLaunchRange = CalculateRangeFrom(
@@ -1219,6 +1293,10 @@ public class FireCanonManager : MonoBehaviour
                 return "Ingresa el tiempo para llegar a la altura maxima";
             case CannonPhysicsMode.SolveMaxHeight:
                 return "Ingresa la altura maxima";
+            case CannonPhysicsMode.SolveVelocityY:
+                return "\u00bfCu\u00e1l es la velocidad de Y en este momento del recorrido de la bala de ca\u00f1\u00f3n?";
+            case CannonPhysicsMode.SolveTotalVelocity:
+                return "\u00bfCu\u00e1l es la velocidad total en este momento de la bala de ca\u00f1\u00f3n?";
             case CannonPhysicsMode.Tutorial:
             default:
                 return "Tutorial";
@@ -1278,6 +1356,8 @@ public class FireCanonManager : MonoBehaviour
             case CannonPhysicsMode.SolveTotalFlyingTime:
             case CannonPhysicsMode.SolveTimeToMaxHeigth:
             case CannonPhysicsMode.SolveMaxHeight:
+            case CannonPhysicsMode.SolveVelocityY:
+            case CannonPhysicsMode.SolveTotalVelocity:
                 challengeInitialVelocity = GetSolveAngleChallengeVelocity();
                 if (!TryCalculatePrincipalAngle(
                     challengeRange,
@@ -1353,6 +1433,8 @@ public class FireCanonManager : MonoBehaviour
             case CannonPhysicsMode.SolveTotalFlyingTime:
             case CannonPhysicsMode.SolveTimeToMaxHeigth:
             case CannonPhysicsMode.SolveMaxHeight:
+            case CannonPhysicsMode.SolveVelocityY:
+            case CannonPhysicsMode.SolveTotalVelocity:
                 challengeInitialVelocity = GetSolveAngleChallengeVelocity();
                 currentAngle = challengeAngle;
                 initialVelocity = challengeInitialVelocity;
@@ -1369,7 +1451,7 @@ public class FireCanonManager : MonoBehaviour
         }
         if (angleText != null)
         {
-            angleText.text = currentAngle.ToString("F1") + "°";
+            angleText.text = currentAngle.ToString("F1") + (char)176;
         }
         if (angleTextTransform != null)
         {
@@ -1666,6 +1748,10 @@ public class FireCanonManager : MonoBehaviour
     // ====================================
     public bool Fire()
     {
+        return Fire(true);
+    }
+    bool Fire(bool validateAnswer)
+    {
         if (cannonBallPrefab == null)
             return false;
         if (HasActiveCannonBall())
@@ -1688,11 +1774,11 @@ public class FireCanonManager : MonoBehaviour
             ball.GetComponent<CannonBall>();
         if (cannonBall == null)
             return false;
-        bool challengeAnswerCorrect =
+        bool challengeAnswerCorrect = validateAnswer &&
             physicsMode != CannonPhysicsMode.Tutorial &&
             ValidateUserAnswer();
         StudentPerformanceCalculationType performanceCalculationType;
-        if (TryGetPerformanceCalculationType(out performanceCalculationType))
+        if (validateAnswer && !IsVelocityFlightChallenge() && TryGetPerformanceCalculationType(out performanceCalculationType))
         {
             if (performanceTracker != null)
             {
@@ -1738,6 +1824,195 @@ public class FireCanonManager : MonoBehaviour
         );
         return true;
     }
+    void ScheduleAutomaticVelocityShot()
+    {
+        if (automaticVelocityShotPending || automaticVelocityShotFired || HasActiveCannonBall() || automaticVelocityShotRoutine != null)
+            return;
+        automaticVelocityShotPending = true;
+        automaticVelocityShotRoutine = StartCoroutine(AutomaticVelocityShotRoutine());
+    }
+
+    IEnumerator AutomaticVelocityShotRoutine()
+    {
+        StartGamePlay startGamePlay = StartGamePlay.Instance;
+        GameObject objective = startGamePlay != null ? startGamePlay.currentObjective : null;
+        while (startGamePlay != null && startGamePlay.encounterActive && startGamePlay.currentObjective == objective && startGamePlay.IsBattleTransitionInProgress())
+            yield return null;
+        automaticVelocityShotPending = false;
+        automaticVelocityShotRoutine = null;
+        if (startGamePlay == null || !startGamePlay.encounterActive || startGamePlay.currentObjective != objective || HasActiveCannonBall())
+            yield break;
+        if (IsVelocityFlightChallenge())
+        {
+            ClearAnswerInputText();
+            velocityAnswerValidated = false;
+            velocityAnswerCorrect = false;
+        }
+
+        if (Fire(false))
+        {
+            automaticVelocityShotFired = true;
+            automaticVelocityShotTimeout = Mathf.Max(totalFlyingTime, 0f) + 2f;
+            automaticVelocityShotObjective = objective;
+            activeCannonBall.ConfigureAutomaticPause(Mathf.Max(totalFlyingTime, Time.fixedDeltaTime * 5f) * UnityEngine.Random.Range(0.3f, 0.7f));
+            if (cannonballFiredFx != null) Instantiate(cannonballFiredFx);
+            if (cannonFireFx != null && cannonMuzzle != null) Instantiate(cannonFireFx, cannonMuzzle.position, Quaternion.identity);
+        }
+    }
+    public void BeginVelocityImpactExitDelay()
+    {
+        if (!IsVelocityFlightChallenge() || automaticVelocityImpactDelayPending)
+            return;
+        automaticVelocityImpactDelayPending = true;
+        if (automaticVelocityImpactDelayRoutine != null)
+            StopCoroutine(automaticVelocityImpactDelayRoutine);
+        automaticVelocityImpactDelayRoutine = StartCoroutine(VelocityImpactExitDelayRoutine());
+    }
+
+    IEnumerator VelocityImpactExitDelayRoutine()
+    {
+        GameObject objective = automaticVelocityShotObjective;
+        yield return new WaitForSecondsRealtime(2f);
+        automaticVelocityImpactDelayRoutine = null;
+        automaticVelocityImpactDelayPending = false;
+        automaticVelocityShotFired = false;
+        automaticVelocityShotTimeout = 0f;
+        automaticVelocityShotObjective = null;
+        StartGamePlay startGamePlay = StartGamePlay.Instance;
+        if (startGamePlay != null &&
+            startGamePlay.encounterActive &&
+            startGamePlay.currentObjective == objective)
+        {
+            startGamePlay.ClearEncounter();
+        }
+    }
+    void FinalizeAutomaticVelocityShot()
+    {
+        CannonBall cannonBall = activeCannonBall;
+        GameObject objective = automaticVelocityShotObjective;
+        automaticVelocityShotFired = false;
+        automaticVelocityShotTimeout = 0f;
+        automaticVelocityShotObjective = null;
+        if (IsVelocityFlightChallenge())
+        {
+            ClearAnswerInputText();
+            velocityAnswerValidated = false;
+            velocityAnswerCorrect = false;
+        }
+        if (cannonBall != null)
+        {
+            ClearActiveCannonBall(cannonBall);
+            Destroy(cannonBall.gameObject);
+        }
+        StartGamePlay startGamePlay = StartGamePlay.Instance;
+        if (startGamePlay != null &&
+            startGamePlay.encounterActive &&
+            startGamePlay.currentObjective == objective)
+        {
+            startGamePlay.ClearEncounter();
+        }
+    }
+    public bool IsVelocityFlightQuestionMode => IsVelocityFlightChallenge();
+    public bool HasVelocityQuestionValidation => velocityAnswerValidated;
+    public bool VelocityQuestionAnswerCorrect => velocityAnswerValidated && velocityAnswerCorrect;
+
+    void LogVelocityQuestionReady()
+    {
+        if (velocityQuestionReadyLogged || !IsVelocityFlightChallenge() || !HasVelocityFlightSnapshot || GameSettings.Instance == null)
+            return;
+        if (!TryGetVelocityQuestionExpectedAnswer(out float expected))
+            return;
+        GameSettings settings = GameSettings.Instance;
+        velocityQuestionReadyLogged = true;
+        Debug.Log($"[VelocityQuestion] QUESTION_READY Scene={physicsMode} ValidationMode={settings.validationMode} Decimals={settings.decimals} CorrectAnswerFull={expected.ToString("G9", System.Globalization.CultureInfo.InvariantCulture)} Operands={DescribeVelocityOperands()} ExpectedAnswer={DescribeVelocityExpectedAnswers(expected, settings)} UserAnswer=PENDING");
+    }
+
+    string DescribeVelocityOperands()
+    {
+        if (!TryGetVelocityFlightSnapshot(out CannonBall.VelocityFlightSnapshot snapshot)) return "Unavailable";
+        string F2(float value) => value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+        string F1(float value) => value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+        if (physicsMode == CannonPhysicsMode.SolveVelocityY)
+            return $"V0={F2(snapshot.InitialVelocity)}; Angle={F1(snapshot.LaunchAngle)}; Gravity={F2(snapshot.Gravity)}; Time={F2(snapshot.ElapsedTime)}";
+        return $"Vx={F2(snapshot.HorizontalVelocity)}; Vy={F2(snapshot.VerticalVelocity)}";
+    }
+    string DescribeVelocityExpectedAnswers(float expected, GameSettings settings)
+    {
+        decimal correct = (decimal)expected;
+        decimal multiplier = (decimal)Math.Pow(10, settings.decimals);
+        decimal truncated = Math.Truncate(correct * multiplier) / multiplier;
+        decimal ceil = correct >= 0
+            ? Math.Ceiling(correct * multiplier) / multiplier
+            : Math.Floor(correct * multiplier) / multiplier;
+        string Format(decimal value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        switch (settings.validationMode)
+        {
+            case ValidationMode.ExactOnly: return Format(correct);
+            case ValidationMode.Truncated: return Format(truncated);
+            case ValidationMode.Ceil: return Format(ceil);
+            case ValidationMode.All: return $"Exact={Format(correct)}; Truncated={Format(truncated)}; Ceil={Format(ceil)}";
+            default: return Format(correct);
+        }
+    }
+    public bool TryValidateVelocityQuestionAnswer()
+    {
+        if (!IsVelocityFlightChallenge() || velocityAnswerValidated || !HasVelocityFlightSnapshot || GameSettings.Instance == null || !GameSettings.Instance.cinematicPause || answerInputField == null) return false;
+        string raw = answerInputField.text;
+        if (string.IsNullOrWhiteSpace(raw) || !decimal.TryParse(raw.Replace(",", "."), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out decimal value)) return false;
+        if (!TryGetVelocityQuestionExpectedAnswer(out float expected)) return false;
+        GameSettings settings = GameSettings.Instance;
+        velocityAnswerCorrect = MathValidator.Validate((decimal)expected, value, settings.decimals, settings.validationMode);
+        velocityAnswerValidated = true;
+                StudentPerformanceCalculationType performanceType;
+        if (performanceTracker != null && TryGetPerformanceCalculationType(out performanceType))
+        {
+            performanceTracker.RecordAnswer(performanceType, velocityAnswerCorrect);
+        }
+        else if (performanceTracker == null)
+        {
+            Debug.LogWarning($"[FireCanonManager] StudentPerformanceTracker is not assigned. Performance was not recorded for {physicsMode}.");
+        }
+        Debug.Log($"[VelocityQuestion] ANSWER_EVALUATED Scene={physicsMode} ValidationMode={settings.validationMode} Decimals={settings.decimals} CorrectAnswerFull={expected.ToString("G9", System.Globalization.CultureInfo.InvariantCulture)} Operands={DescribeVelocityOperands()} ExpectedAnswer={DescribeVelocityExpectedAnswers(expected, settings)} UserAnswer={value.ToString(System.Globalization.CultureInfo.InvariantCulture)} ValidationResult={(velocityAnswerCorrect ? "CORRECT" : "INCORRECT")}");
+        CannonBall pausedBall = velocityFlightSnapshotBall;
+        if (pausedBall != null)
+            {
+            pausedBall.SetChallengeDamageAllowed(velocityAnswerCorrect);
+            pausedBall.ResumeAutomaticCannonBallView();
+        }
+        return true;
+    }
+
+    bool TryGetVelocityQuestionExpectedAnswer(out float expected)
+    {
+        expected = 0f;
+        if (!TryGetVelocityFlightSnapshot(out CannonBall.VelocityFlightSnapshot snapshot)) return false;
+        float Visible(float value, string format)
+        {
+            return float.Parse(value.ToString(format, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture);
+        }
+        if (physicsMode == CannonPhysicsMode.SolveVelocityY)
+        {
+            float initialVelocity = Visible(snapshot.InitialVelocity, "F2");
+            float angle = Visible(snapshot.LaunchAngle, "F1");
+            float gravity = Visible(snapshot.Gravity, "F2");
+            float elapsedTime = Visible(snapshot.ElapsedTime, "F2");
+            expected = initialVelocity * Mathf.Sin(Mathf.Abs(angle) * Mathf.Deg2Rad) - gravity * elapsedTime;
+        }
+        else if (physicsMode == CannonPhysicsMode.SolveTotalVelocity)
+        {
+            float horizontalVelocity = Visible(snapshot.HorizontalVelocity, "F2");
+            float verticalVelocity = Visible(snapshot.VerticalVelocity, "F2");
+            expected = Mathf.Sqrt(horizontalVelocity * horizontalVelocity + verticalVelocity * verticalVelocity);
+        }
+        else return false;
+        return true;
+    }
+
+    bool IsVelocityFlightChallenge()
+    {
+        return physicsMode == CannonPhysicsMode.SolveVelocityY ||
+            physicsMode == CannonPhysicsMode.SolveTotalVelocity;
+    }
     private bool TryGetPerformanceCalculationType(out StudentPerformanceCalculationType type)
     {
         switch (physicsMode)
@@ -1760,7 +2035,13 @@ public class FireCanonManager : MonoBehaviour
             case CannonPhysicsMode.SolveMaxHeight:
                 type = StudentPerformanceCalculationType.MaxHeight;
                 return true;
-            case CannonPhysicsMode.Tutorial:
+                        case CannonPhysicsMode.SolveVelocityY:
+                type = StudentPerformanceCalculationType.VelocityY;
+                return true;
+            case CannonPhysicsMode.SolveTotalVelocity:
+                type = StudentPerformanceCalculationType.TotalVelocity;
+                return true;
+case CannonPhysicsMode.Tutorial:
             default:
                 type = StudentPerformanceCalculationType.Range;
                 return false;
@@ -1805,6 +2086,27 @@ public class FireCanonManager : MonoBehaviour
     {
         return activeCannonBall != null;
     }
+    public bool HasVelocityFlightSnapshot => hasVelocityFlightSnapshot && velocityFlightSnapshotBall != null && velocityFlightSnapshotBall == activeCannonBall;
+
+    public bool TryGetVelocityFlightSnapshot(out CannonBall.VelocityFlightSnapshot snapshot) {
+        if (HasVelocityFlightSnapshot) { snapshot = velocityFlightSnapshot; return true; }
+        snapshot = default; return false;
+    }
+
+    public void CaptureVelocityFlightSnapshot(CannonBall cannonBall, CannonBall.VelocityFlightSnapshot snapshot) {
+        if (!IsVelocityFlightChallenge() || cannonBall == null || cannonBall != activeCannonBall || hasVelocityFlightSnapshot) return;
+        velocityFlightSnapshot = snapshot; velocityFlightSnapshotBall = cannonBall; hasVelocityFlightSnapshot = true;
+        SetVelocityFlightIndicatorsVisible(false);
+        Debug.Log($"[FireCanonManager] Velocity snapshot captured mode={physicsMode} t={snapshot.ElapsedTime:F4} V0={snapshot.InitialVelocity:F4} angle={snapshot.LaunchAngle:F4} g={snapshot.Gravity:F4} Vx={snapshot.HorizontalVelocity:F4} Vy={snapshot.VerticalVelocity:F4} V={snapshot.TotalVelocity:F4}");
+    }
+
+    public void ClearVelocityFlightSnapshot() {
+        hasVelocityFlightSnapshot = false; velocityFlightSnapshotBall = null; velocityFlightSnapshot = default;
+        velocityAnswerValidated = false;
+        velocityAnswerCorrect = false;
+        velocityQuestionReadyLogged = false;
+    }
+
     public void RegisterActiveCannonBall(CannonBall cannonBall)
     {
         activeCannonBall = cannonBall;
@@ -1815,6 +2117,8 @@ public class FireCanonManager : MonoBehaviour
         if (activeCannonBall == cannonBall)
         {
             activeCannonBall = null;
+            if (velocityFlightSnapshotBall == cannonBall)
+                ClearVelocityFlightSnapshot();
             StopFlightTimer();
             UpdateFireButtonInteractable();
         }
@@ -1834,6 +2138,18 @@ public class FireCanonManager : MonoBehaviour
         if (physicsMode == CannonPhysicsMode.Tutorial)
         {
             return false;
+        }
+        if (IsVelocityFlightChallenge())
+        {
+            if (!velocityAnswerValidated || !velocityAnswerCorrect)
+            {
+                return false;
+            }
+            if (automaticVelocityShotObjective != null &&
+                (StartGamePlay.Instance == null || StartGamePlay.Instance.currentObjective != automaticVelocityShotObjective))
+            {
+                return false;
+            }
         }
         if (!alreadyValidated && !ValidateUserAnswer())
         {

@@ -6,6 +6,14 @@ using UnityEngine;
 [RequireComponent(typeof(Rigidbody))]
 public class CannonBall : MonoBehaviour
 {
+    public readonly struct VelocityFlightSnapshot {
+        public readonly float ElapsedTime, InitialVelocity, LaunchAngle, Gravity, HorizontalVelocity, VerticalVelocity, TotalVelocity;
+        public VelocityFlightSnapshot(float elapsedTime, float initialVelocity, float launchAngle, float gravity, float horizontalVelocity, float verticalVelocity) {
+            ElapsedTime = elapsedTime; InitialVelocity = initialVelocity; LaunchAngle = launchAngle; Gravity = gravity;
+            HorizontalVelocity = horizontalVelocity; VerticalVelocity = verticalVelocity;
+            TotalVelocity = Mathf.Sqrt(horizontalVelocity * horizontalVelocity + verticalVelocity * verticalVelocity);
+        }
+    }
     [Header("Debug")]
     [HideInInspector]
     public Vector3 velocity;
@@ -69,6 +77,10 @@ public class CannonBall : MonoBehaviour
     SphereCollider tapCollider;
     CannonBallTapArea tapAreaProxy;
     bool isTapPaused;
+    bool automaticPauseConfigured;
+    bool automaticPauseTriggered;
+    float automaticPauseFlightTime;
+    float flightElapsed;
     Coroutine cannonBallCanvasFadeRoutine;
 
     // ====================================
@@ -198,6 +210,9 @@ public class CannonBall : MonoBehaviour
 
         gravity = customGravity;
         challengeFlightElapsed = 0f;
+        flightElapsed = 0f;
+        automaticPauseConfigured = false;
+        automaticPauseTriggered = false;
 
         rb.useGravity = false;
 
@@ -225,6 +240,14 @@ public class CannonBall : MonoBehaviour
         challengeImpactPoint = impactPoint;
         challengeFlightTime = Mathf.Max(0f, flightTime);
         challengeFlightElapsed = 0f;
+        flightElapsed = 0f;
+        automaticPauseConfigured = false;
+        automaticPauseTriggered = false;
+    }
+
+    public void SetChallengeDamageAllowed(bool allowed)
+    {
+        challengeAnswerCorrect = allowed;
     }
 
     public void SetLaunchDebugMath(
@@ -324,6 +347,7 @@ public class CannonBall : MonoBehaviour
         // ====================================
 
         currentVelocityYFormula -= gravity * Time.fixedDeltaTime;
+        flightElapsed += Time.fixedDeltaTime;
 
         velocity =
             horizontalDirection * currentVelocityXFormula +
@@ -339,8 +363,22 @@ public class CannonBall : MonoBehaviour
         CaptureTapDebugMath();
         UpdateVelocityText();
 
+        if (automaticPauseConfigured &&
+            !automaticPauseTriggered &&
+            flightElapsed >= automaticPauseFlightTime)
+        {
+            automaticPauseTriggered = true;
+
+            if (fireCanonManager != null && (fireCanonManager.physicsMode == CannonPhysicsMode.SolveVelocityY || fireCanonManager.physicsMode == CannonPhysicsMode.SolveTotalVelocity))
+            {
+                VelocityFlightSnapshot snapshot = new VelocityFlightSnapshot(flightElapsed, initialVelocityMagnitude, fireCanonManager.resolvedLaunchAngle, gravity, currentVelocityXFormula, currentVelocityYFormula);
+                fireCanonManager.CaptureVelocityFlightSnapshot(this, snapshot);
+            }
+            HandleTapRequested();
+        }
+
         if (challengeShotActive &&
-            challengeAnswerCorrect &&
+            (challengeAnswerCorrect || (fireCanonManager != null && fireCanonManager.IsVelocityFlightQuestionMode)) &&
             fireCanonManager != null &&
             fireCanonManager.physicsMode != CannonPhysicsMode.Tutorial)
         {
@@ -364,7 +402,9 @@ public class CannonBall : MonoBehaviour
                     currentObjective != null &&
                     currentObjective.activeInHierarchy;
 
-                if (objectiveAvailable)
+                bool useHitImpact = objectiveAvailable &&
+                    (challengeAnswerCorrect || !fireCanonManager.IsVelocityFlightQuestionMode);
+                if (useHitImpact)
                 {
                     if (hitImpactPrefab != null)
                     {
@@ -396,7 +436,7 @@ public class CannonBall : MonoBehaviour
                         Instantiate(waterSplashSoundFX);
                     }
                 }
-
+                fireCanonManager.BeginVelocityImpactExitDelay();
                 Destroy(gameObject);
             }
         }
@@ -415,6 +455,12 @@ public class CannonBall : MonoBehaviour
         }
     }
 
+    public void ConfigureAutomaticPause(float flightTime)
+    {
+        automaticPauseConfigured = true;
+        automaticPauseTriggered = false;
+        automaticPauseFlightTime = Mathf.Max(0f, flightTime);
+    }
     public void HandleTapRequested()
     {
         if (isTapPaused)
@@ -450,6 +496,14 @@ public class CannonBall : MonoBehaviour
         settings.StartCannonBallViewPause();
     }
 
+    public bool ResumeAutomaticCannonBallView()
+    {
+        if (!isTapPaused || !automaticPauseTriggered)
+            return false;
+        automaticPauseConfigured = false;
+        ExitCannonBallView();
+        return true;
+    }
     void OnMouseDown()
     {
         HandleTapRequested();

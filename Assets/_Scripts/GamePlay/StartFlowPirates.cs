@@ -12,6 +12,8 @@ public class StartFlowPirates : MonoBehaviour
     [SerializeField] Button _totalFlyingTimeScene;
     [SerializeField] Button _timeToMaxHeightScene;
     [SerializeField] Button _maxHeightScene;
+    [SerializeField] Button _velocityYScene;
+    [SerializeField] Button _totalVelocityScene;
 
     [SerializeField] TMP_Dropdown decimalsDropdown;
     [SerializeField] TMP_Dropdown validationDropdown;
@@ -57,6 +59,8 @@ public class StartFlowPirates : MonoBehaviour
         _totalFlyingTimeScene.onClick.AddListener(delegate { GameSettings.Instance.CallScene("SolveTotalFlyingTime"); });
         _timeToMaxHeightScene.onClick.AddListener(delegate { GameSettings.Instance.CallScene("SolveTimeToMaxHeigth"); });
         _maxHeightScene.onClick.AddListener(delegate { GameSettings.Instance.CallScene("SolveMaxHeight"); });
+        _velocityYScene.onClick.AddListener(delegate { GameSettings.Instance.CallScene("SolveVelocityY"); });
+        _totalVelocityScene.onClick.AddListener(delegate { GameSettings.Instance.CallScene("SolveTotalVelocity"); });
     }
 
     private void Start()

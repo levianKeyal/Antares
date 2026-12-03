@@ -5,5 +5,7 @@ public enum StudentPerformanceCalculationType
     Velocity,
     TotalFlyingTime,
     TimeToMaxHeight,
-    MaxHeight
-}
+    MaxHeight,
+    VelocityY,
+    TotalVelocity
+    }
